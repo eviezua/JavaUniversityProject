@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Coffee Shop Pro</title>
+    <style>
+        :root { --primary: #5d4037; --accent: #2e7d32; --danger: #c62828; --info: #1976d2; --warning: #ffa000; }
+        body { font-family: 'Segoe UI', sans-serif; margin: 0; display: flex; height: 100vh; background: #f4f1ea; overflow: hidden; }
+
+        section { padding: 15px; overflow-y: auto; height: 100vh; box-sizing: border-box; border-right: 1px solid #ccc; }
+
+        #menu-section { width: 20%; }
+        #cart-section { width: 20%; background: #fff; display: flex; flex-direction: column; }
+        #barista-section { width: 30%; background: #fff; }
+        #admin-section { width: 30%; background: #fafafa; border-right: none; }
+
+        h2 { color: var(--primary); font-size: 1.2rem; border-bottom: 2px solid var(--primary); padding-bottom: 8px; margin-top: 0; }
+        h3 { font-size: 1rem; margin: 10px 0; }
+
+        .item-card { background: white; margin-bottom: 8px; padding: 10px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .flex-between { display: flex; justify-content: space-between; align-items: center; }
+
+        .order-card { border: 1px solid #eee; margin-bottom: 10px; padding: 10px; border-radius: 8px; border-left: 5px solid var(--warning); }
+        .order-history { font-size: 0.85rem; padding: 5px; border-bottom: 1px solid #ddd; }
+
+        .status-FINISHED { border-left-color: var(--accent); color: var(--accent); }
+        .status-CANCELLED { border-left-color: var(--danger); color: var(--danger); }
+
+        .btn { border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; color: white; font-size: 11px; }
+        .btn-add { background: var(--info); }
+        .btn-checkout { background: var(--accent); width: 100%; font-size: 14px; margin-top: 10px; }
+        .btn-done { background: var(--accent); }
+        .btn-cancel { background: var(--danger); }
+        .btn-action { background: var(--info); }
+
+        .cart-box { border: 2px dashed #ccc; padding: 10px; border-radius: 6px; min-height: 50px; margin-bottom: 10px; }
+        .admin-form { background: #eee; padding: 10px; border-radius: 6px; margin-bottom: 15px; }
+
+        #customer-display { margin-top: auto; border-top: 2px solid var(--primary); padding-top: 15px; }
+        .display-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: center; }
+        .num-tag { font-size: 1.5rem; font-weight: bold; display: block; padding: 5px; border-radius: 4px; margin-bottom: 5px; }
+        .tag-prep { background: #fff3e0; color: #e65100; animation: blink 2s infinite; }
+        .tag-ready { background: #e8f5e9; color: #2e7d32; }
+        @keyframes blink { 50% { opacity: 0.5; } }
+
+        input { width: 100%; margin-bottom: 5px; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+<section id="menu-section">
+    <h2>☕ Menu</h2>
+    <div id="catalog-list"></div>
+</section>
+
+<section id="cart-section">
+    <div>
+        <h2>🛒 Cart</h2>
+        <div class="cart-box" id="cart-items"><i>Empty</i></div>
+        <button class="btn btn-checkout" onclick="submitOrder()">Order</button>
+    </div>
+
+    <div id="customer-display">
+        <h2>📢 Board</h2>
+        <div class="display-grid">
+            <div>
+                <small>PREPARING</small>
+                <div id="cust-preparing"></div>
+            </div>
+            <div>
+                <small>READY</small>
+                <div id="cust-ready"></div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section id="barista-section">
+    <h2>🧑‍🍳 Barista Board</h2>
+    <div id="barista-list"></div>
+</section>
+
+<section id="admin-section">
+    <h2>⚙️ Management</h2>
+    <div class="admin-form">
+        <h3>New Drink</h3>
+        <input type="text" id="new-name" placeholder="Name">
+        <input type="number" id="new-price" placeholder="Price">
+        <button class="btn btn-action" onclick="createNewDrink()">Create</button>
+    </div>
+    <div id="admin-list"></div>
+    <hr>
+    <h3>📜 All History</h3>
+    <div id="history-list"></div>
+</section>
+
+<script>
+    let cart = {};
+
+    async function loadResources() {
+        const res = await fetch('/api/drinks');
+        const drinks = await res.json();
+
+        document.getElementById('catalog-list').innerHTML = drinks.map(d => `
+            <div class="item-card flex-between">
+                <span><b>${d.name}</b><br>${d.price} UAH</span>
+                <button class="btn btn-add" onclick="addToCart(${d.id})">+</button>
+            </div>
+        `).join('');
+
+        document.getElementById('admin-list').innerHTML = drinks.map(d => `
+            <div class="item-card">
+                <div class="flex-between">
+                    <span>${d.name}</span>
+                    <button class="btn btn-cancel" onclick="deleteDrink(${d.id})">🗑️</button>
+                </div>
+                <div class="flex-between" style="margin-top:5px">
+                    <input type="number" id="p-${d.id}" value="${d.price}" style="width:60px; margin:0">
+                    <button class="btn btn-action" onclick="updatePrice(${d.id})">Update</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function addToCart(id) {
+        cart[id] = (cart[id] || 0) + 1;
+        renderCart();
+    }
+
+    function renderCart() {
+        const cont = document.getElementById('cart-items');
+        const entries = Object.entries(cart);
+        if (entries.length === 0) { cont.innerHTML = '<i>Empty</i>'; return; }
+        cont.innerHTML = entries.map(([id, qty]) => `
+            <div class="flex-between" style="margin-bottom:5px">
+                <span>ID:${id} x ${qty}</span>
+                <button class="btn btn-cancel" onclick="delete cart[${id}]; renderCart();">x</button>
+            </div>
+        `).join('');
+    }
+
+    async function submitOrder() {
+        if (Object.keys(cart).length === 0) return;
+        await fetch('/api/orders', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(cart)
+        });
+        cart = {}; renderCart(); refreshOrders();
+    }
+
+    async function updateStatus(id, status) {
+        await fetch(`/api/orders/${id}/status/${status}`, { method: 'PUT' });
+        refreshOrders();
+    }
+
+    async function refreshOrders() {
+        const resDisp = await fetch('/api/orders/display');
+        const active = await resDisp.json();
+
+        document.getElementById('barista-list').innerHTML = active.map(o => `
+            <div class="order-card">
+                <b>#${o.id}</b> - ${o.totalAmount} UAH
+                <div style="font-size:0.8rem">${o.items.map(i => i.drink.name + ' x' + i.quantity).join(', ')}</div>
+                <div style="margin-top:8px">
+                    <button class="btn btn-done" onclick="updateStatus(${o.id}, 'finished')">Finish</button>
+                    <button class="btn btn-cancel" onclick="updateStatus(${o.id}, 'cancelled')">Cancel</button>
+                </div>
+            </div>
+        `).join('');
+
+        document.getElementById('cust-preparing').innerHTML = active.map(o => `
+            <span class="num-tag tag-prep">${o.id}</span>
+        `).join('');
+
+        const resAll = await fetch('/api/orders');
+        const all = await resAll.json();
+
+        document.getElementById('history-list').innerHTML = [...all].reverse().map(o => `
+            <div class="order-history status-${o.status}">
+                #${o.id} [${o.status}] - ${o.totalAmount} UAH
+            </div>
+        `).join('');
+
+        const readyOrders = all.filter(o => o.status === 'FINISHED').slice(-5).reverse();
+        document.getElementById('cust-ready').innerHTML = readyOrders.map(o => `
+            <span class="num-tag tag-ready">${o.id}</span>
+        `).join('');
+    }
+
+    async function createNewDrink() {
+        const name = document.getElementById('new-name').value;
+        const price = document.getElementById('new-price').value;
+        if(!name || !price) return;
+        await fetch('/api/drinks', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ name, price: parseFloat(price) })
+        });
+        loadResources();
+    }
+
+    async function updatePrice(id) {
+        const p = document.getElementById(`p-${id}`).value;
+        await fetch(`/api/drinks/${id}/price`, {
+            method: 'PATCH',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(parseFloat(p))
+        });
+        loadResources();
+    }
+
+    async function deleteDrink(id) {
+        if(confirm('Delete?')) { await fetch(`/api/drinks/${id}`, { method: 'DELETE' }); loadResources(); }
+    }
+
+    loadResources();
+    refreshOrders();
+    setInterval(refreshOrders, 5000);
+</script>
+</body>
+</html>
